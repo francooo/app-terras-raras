@@ -34,4 +34,4 @@ externalPort = 3000
 [userenv]
 
 [userenv.shared]
-GROQ_API_KEY = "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"
+GROQ_API_KEY = "***REMOVED***"
