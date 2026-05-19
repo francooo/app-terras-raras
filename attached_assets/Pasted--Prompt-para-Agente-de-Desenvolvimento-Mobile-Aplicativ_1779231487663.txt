@@ -1,0 +1,391 @@
+# Prompt para Agente de Desenvolvimento Mobile
+## Aplicativo: **TerrasRaras BR** — Elementos, Mercado e Investimentos
+
+---
+
+## Contexto do Projeto
+
+Você é um especialista em desenvolvimento mobile. Sua tarefa é construir um aplicativo completo chamado **TerrasRaras BR**, cujo objetivo é ser a principal referência brasileira sobre os elementos de terras raras presentes no Brasil — segundo maior detentor de reservas do mundo — unindo conteúdo científico, dados de mercado e oportunidades de investimento, com integração de inteligência artificial via **GROQ API** e banco de dados **NEON (PostgreSQL serverless)**.
+
+---
+
+## Stack Tecnológica
+
+- **Framework:** Flutter (Dart) — target iOS e Android
+- **Banco de dados:** NEON (PostgreSQL serverless) — via REST API ou `postgres` package
+- **IA:** GROQ API (modelo: `llama3-70b-8192` ou `mixtral-8x7b-32768`)
+- **Gerenciamento de estado:** Riverpod ou BLoC
+- **HTTP Client:** Dio
+- **Variáveis de ambiente:** `.env` com `flutter_dotenv`
+- **Navegação:** GoRouter
+- **UI:** Material Design 3 com tema customizado (paleta verde-ouro, remetendo a mineração/natureza brasileira)
+
+### Variáveis de ambiente (a serem fornecidas futuramente)
+```
+DATABASE_URL=<fornecido pelo cliente>
+GROQ_API_KEY=<fornecido pelo cliente>
+```
+
+---
+
+## Arquitetura do Projeto
+
+Seguir arquitetura em camadas (**Clean Architecture** simplificada):
+
+```
+lib/
+├── core/
+│   ├── constants/        # Cores, strings, endpoints
+│   ├── env/              # Leitura do .env
+│   ├── theme/            # ThemeData customizado
+│   └── utils/            # Formatadores, helpers
+├── data/
+│   ├── models/           # Modelos de dados (Element, Investment, Stock, News)
+│   ├── repositories/     # Implementações de repositório
+│   └── datasources/
+│       ├── neon_datasource.dart   # Queries ao banco NEON
+│       └── groq_datasource.dart   # Chamadas à GROQ API
+├── domain/
+│   ├── entities/         # Entidades de negócio
+│   └── usecases/         # Casos de uso
+├── presentation/
+│   ├── screens/          # Telas do app
+│   ├── widgets/          # Componentes reutilizáveis
+│   └── providers/        # Providers Riverpod
+└── main.dart
+```
+
+---
+
+## Banco de Dados NEON — Schema
+
+Criar e popular as seguintes tabelas no banco NEON:
+
+```sql
+-- Tabela de elementos de terras raras presentes no Brasil
+CREATE TABLE rare_earth_elements (
+  id SERIAL PRIMARY KEY,
+  symbol VARCHAR(5) NOT NULL,
+  name VARCHAR(100) NOT NULL,
+  atomic_number INT NOT NULL,
+  category VARCHAR(50),           -- ex: "Lantanídeo", "Actinídeo"
+  description TEXT,
+  applications TEXT[],            -- lista de aplicações industriais
+  brazil_reserves_tons NUMERIC,   -- reservas estimadas no Brasil (toneladas)
+  brazil_states TEXT[],           -- estados brasileiros com ocorrência
+  global_rank INT,                -- posição do Brasil no ranking mundial
+  image_url TEXT,
+  color_hex VARCHAR(7),           -- cor para UI
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Tabela de investimentos e ativos financeiros relacionados
+CREATE TABLE investments (
+  id SERIAL PRIMARY KEY,
+  title VARCHAR(200) NOT NULL,
+  type VARCHAR(50),               -- 'ação', 'ETF', 'FII', 'debênture', 'projeto', 'startup'
+  ticker VARCHAR(20),             -- ex: CMIN3, VALE3
+  exchange VARCHAR(20),           -- ex: B3, NYSE
+  related_elements TEXT[],        -- elementos relacionados (ex: ['Nióbio', 'Nióbio'])
+  description TEXT,
+  current_price NUMERIC,
+  currency VARCHAR(5) DEFAULT 'BRL',
+  url TEXT,
+  source VARCHAR(100),
+  updated_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Tabela de notícias e transações financeiras
+CREATE TABLE market_news (
+  id SERIAL PRIMARY KEY,
+  title VARCHAR(300) NOT NULL,
+  summary TEXT,
+  source VARCHAR(100),
+  url TEXT,
+  published_at TIMESTAMP,
+  related_elements TEXT[],
+  tags TEXT[],
+  created_at TIMESTAMP DEFAULT NOW()
+);
+
+-- Tabela de perguntas ao assistente IA (histórico por usuário)
+CREATE TABLE ai_chat_history (
+  id SERIAL PRIMARY KEY,
+  session_id VARCHAR(100),
+  element_id INT REFERENCES rare_earth_elements(id),
+  question TEXT NOT NULL,
+  answer TEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT NOW()
+);
+```
+
+**Popular a tabela `rare_earth_elements` com os 17 elementos das terras raras + elementos estratégicos presentes no Brasil:**
+
+Incluir obrigatoriamente: Nióbio (Nb), Lantânio (La), Cério (Ce), Praseodímio (Pr), Neodímio (Nd), Samário (Sm), Európio (Eu), Gadolínio (Gd), Térbio (Tb), Disprósio (Dy), Hólmio (Ho), Érbio (Er), Túlio (Tm), Itérbio (Yb), Lutécio (Lu), Escândio (Sc), Ítrio (Y). Adicionar também: Lítio (Li), Cobalto (Co), Manganês (Mn) como elementos estratégicos com forte presença no Brasil.
+
+---
+
+## Integração GROQ API
+
+### Endpoint
+```
+POST https://api.groq.com/openai/v1/chat/completions
+Authorization: Bearer {GROQ_API_KEY}
+Content-Type: application/json
+```
+
+### Prompt sistema padrão (inserir no system message)
+```
+Você é um especialista em geologia, química e mercado financeiro, com foco em elementos de terras raras e minerais estratégicos do Brasil. 
+Responda sempre em português do Brasil, de forma clara, didática e com dados atualizados. 
+Quando relevante, mencione o impacto econômico, aplicações industriais (ex: baterias, ímãs, chips, energia verde) e a posição do Brasil no cenário mundial.
+Seja objetivo mas completo. Máximo de 400 palavras por resposta, a menos que o usuário peça mais detalhes.
+```
+
+### Uso da IA no app
+- Ao abrir a tela de um elemento, chamar a GROQ com: *"Explique de forma completa o elemento [NOME] ([SÍMBOLO]), suas propriedades, onde é encontrado no Brasil, suas principais aplicações industriais e tecnológicas, e qual é sua importância para o mercado atual."*
+- Chat livre na tela de IA: o usuário pode fazer qualquer pergunta sobre terras raras
+- Resumo de notícias: ao abrir uma notícia, a IA gera um resumo em 3 bullets
+
+---
+
+## Telas do Aplicativo
+
+### 1. Splash Screen
+- Logo do app (símbolo da tabela periódica estilizado com bandeira do Brasil)
+- Animação de fade-in com texto: *"Brasil — 2º maior reserva de terras raras do mundo"*
+- Verificar conectividade e carregar dados iniciais do NEON
+
+---
+
+### 2. Home Screen (`/home`)
+
+**Componentes obrigatórios:**
+
+**Header:**
+- Logo + nome "TerrasRaras BR"
+- Ícone de notificações
+- Avatar/botão de perfil
+
+**Banner destaque (Carousel animado):**
+- Card 1: *"Brasil possui X toneladas de reservas de terras raras"*
+- Card 2: Elemento em destaque do dia (rotativo)
+- Card 3: Último investimento/notícia relevante
+
+**Seção "Elementos no Brasil" (grid horizontal scrollável):**
+- Cards circulares com símbolo do elemento, nome e cor customizada
+- Ao tocar → navega para Tela do Elemento
+- Badge com indicador de "alta demanda" ou "reserva estratégica"
+
+**Seção "Mercado Hoje":**
+- Mini-cards horizontais com ticker, variação (+/-%) e preço
+- Dados da tabela `investments` do NEON
+- Ícone de seta verde/vermelho para variação
+
+**Seção "Últimas Notícias":**
+- Lista de 5 últimas notícias da tabela `market_news`
+- Thumbnail, título e tempo relativo (ex: "há 2 horas")
+
+**Bottom Navigation Bar:**
+- Home | Elementos | Mercado | IA | Portfólio
+
+---
+
+### 3. Tela de Elementos (`/elements`)
+
+**Layout:**
+- Barra de busca com filtro por nome, símbolo ou categoria
+- Filtros: chips horizontais — "Todos", "Lantanídeos", "Actinídeos", "Estratégicos"
+- Grid 2 colunas com cards de cada elemento
+
+**Card de Elemento:**
+- Cor de fundo baseada em `color_hex` do banco
+- Número atômico (canto superior esquerdo, fonte pequena)
+- Símbolo (fonte grande, bold)
+- Nome completo
+- Badge de categoria
+- Ícone de favoritar
+
+**Ao tocar no card → Tela de Detalhe do Elemento**
+
+---
+
+### 4. Tela de Detalhe do Elemento (`/elements/:id`)
+
+**Seções:**
+
+**Hero Section:**
+- Ilustração/ícone do elemento com animação de entrada
+- Símbolo em fonte grande (estilo tabela periódica)
+- Nome, número atômico, massa atômica
+- Chip de categoria
+
+**Tabs (TabBar com 3 abas):**
+
+**Aba "Sobre":**
+- Texto descritivo (carregado do NEON)
+- Chips de aplicações industriais (ex: Baterias, Ímãs Permanentes, Catalisadores)
+- Mapa estilizado do Brasil destacando os estados com ocorrência
+- Card: "Reservas estimadas no Brasil: X toneladas"
+- Card: "Posição do Brasil no ranking mundial: #X"
+
+**Aba "IA — Saiba Mais":**
+- Texto gerado pela GROQ ao abrir a aba (com loading skeleton)
+- Campo de input para perguntas adicionais sobre esse elemento
+- Histórico de perguntas salvo no NEON (`ai_chat_history`)
+- Botão "Copiar resposta" e "Compartilhar"
+
+**Aba "Investimentos Relacionados":**
+- Lista de cards com ações, ETFs e projetos relacionados a este elemento
+- Filtro por tipo (ação, ETF, projeto, startup)
+- Botão "Ver no mercado" → abre Tela de Detalhe do Investimento
+
+---
+
+### 5. Tela de Mercado (`/market`)
+
+**Layout:**
+- Header com data/hora de atualização
+- Resumo do mercado: total de ativos monitorados, variação média do dia
+
+**Filtros:**
+- Tipo: Todos | Ações | ETFs | Projetos | Startups
+- Elemento: filtrar por elemento relacionado
+- Bolsa: B3 | NYSE | Outro
+
+**Lista de Investimentos:**
+- Cada card contém:
+  - Ticker (bold) + nome do ativo
+  - Preço atual + variação percentual (verde/vermelho)
+  - Elementos relacionados (chips pequenos)
+  - Tipo de ativo (badge)
+  - Botão "Detalhes"
+
+**Seção "Transações Recentes & Notícias de Mercado":**
+- Feed de notícias filtradas por relevância financeira
+- Tag de elemento relacionado em cada notícia
+
+---
+
+### 6. Tela de Detalhe do Investimento (`/market/:id`)
+
+- Nome completo + ticker + exchange
+- Gráfico de linha (sparkline) de variação histórica (mock data ou API pública)
+- Descrição do ativo
+- Elementos de terras raras relacionados (com link para a tela do elemento)
+- Seção "Análise IA": ao tocar, a GROQ gera uma análise de mercado sobre o ativo
+- Botão "Abrir no site oficial" (url do banco)
+- Botão "Adicionar ao Portfólio"
+
+---
+
+### 7. Tela de IA — Assistente (`/ai`)
+
+**Layout tipo chat:**
+- Header: "Assistente TerrasRaras BR" + ícone de IA
+- Mensagem de boas-vindas com sugestões de perguntas rápidas:
+  - *"Qual é o uso do Neodímio em carros elétricos?"*
+  - *"Quais estados brasileiros têm mais Nióbio?"*
+  - *"Como investir em terras raras no Brasil?"*
+  - *"O que são terras raras e por que são estratégicas?"*
+
+**Funcionalidades:**
+- Campo de texto + botão enviar
+- Mensagens do usuário alinhadas à direita (bubble azul)
+- Respostas da IA alinhadas à esquerda (bubble cinza com ícone de IA)
+- Indicador de digitação (três pontos animados) enquanto GROQ processa
+- Botão para limpar histórico da sessão
+- Botão "Novo assunto" para resetar contexto
+- Histórico da sessão salvo no NEON
+
+---
+
+### 8. Tela de Portfólio (`/portfolio`)
+
+- Lista de ativos favoritados/adicionados pelo usuário
+- Resumo: total de ativos monitorados, valor hipotético de posição
+- Cards com mesmo layout da Tela de Mercado
+- Botão de remover (swipe to delete)
+- Seção "Elementos Favoritos" (elementos marcados como favorito na Tela de Detalhe)
+
+---
+
+### 9. Tela de Notícias (`/news`)
+
+- Feed completo de `market_news`
+- Busca por palavra-chave
+- Filtro por elemento relacionado
+- Ao tocar em uma notícia → bottom sheet com:
+  - Título + fonte + data
+  - Resumo gerado pela IA (3 bullets — chamada GROQ)
+  - Botão "Ler matéria completa" (abre URL externa)
+
+---
+
+## Componentes Reutilizáveis Obrigatórios
+
+```dart
+// Exemplos de widgets a serem criados:
+
+ElementCard()           // Card da tabela periódica estilizado
+InvestmentCard()        // Card de ativo financeiro com variação
+NewsCard()              // Card de notícia com thumbnail
+AIChatBubble()          // Bubble de mensagem do chat
+LoadingSkeleton()       // Placeholder animado durante carregamento
+BrazilMapWidget()       // Mapa do Brasil com estados destacados
+GroqResponseWidget()    // Widget que exibe resposta da IA com animação de entrada
+SectionHeader()         // Cabeçalho de seção padronizado
+FilterChipRow()         // Linha de chips de filtro scrollável
+PriceTag()              // Preço + variação percentual colorida
+```
+
+---
+
+## Regras de UI/UX
+
+- **Tema:** Modo claro e escuro obrigatório
+- **Paleta principal:**
+  - Primária: `#1B5E20` (verde escuro, remetendo a mineração/natureza)
+  - Secundária: `#F9A825` (dourado, remetendo a minerais preciosos)
+  - Background claro: `#F5F5F0`
+  - Background escuro: `#121212`
+- **Tipografia:** Google Fonts — `Poppins` (títulos) + `Inter` (corpo)
+- **Loading states:** Usar Shimmer effect em todos os carregamentos
+- **Empty states:** Ilustração SVG customizada + mensagem amigável em cada tela
+- **Error states:** Snackbar com opção de retry + mensagem clara
+- **Animações:** Hero animations nas transições de cards de elementos
+- **Acessibilidade:** Semantic labels em todos os widgets interativos
+
+---
+
+## Tratamento de Erros e Edge Cases
+
+- GROQ API offline → exibir mensagem "IA temporariamente indisponível" com opção de tentar novamente
+- NEON offline → usar cache local (`shared_preferences` ou `hive`) com última sincronização
+- Sem conexão à internet → tela de offline com dados em cache
+- Resposta da IA vazia → fallback com texto estático do banco de dados
+- Timeout em chamadas HTTP → 15 segundos máximo, com retry automático (1x)
+
+---
+
+## Configuração Inicial e Entregáveis
+
+1. Projeto Flutter funcional com estrutura de pastas conforme arquitetura descrita
+2. Arquivo `.env.example` com as chaves necessárias (sem valores reais)
+3. Script SQL completo para criação e população inicial do banco NEON (`/sql/seed.sql`)
+4. Todas as telas descritas implementadas (podem usar dados mock enquanto as chaves não são fornecidas)
+5. `README.md` com instruções de setup, variáveis necessárias e como rodar localmente
+6. Comentários em português nos pontos de integração com GROQ e NEON
+
+---
+
+## Observações Finais para o Agente
+
+- As chaves `DATABASE_URL` e `GROQ_API_KEY` serão fornecidas pelo cliente em um segundo momento. **Implemente toda a integração usando variáveis de ambiente**, nunca hardcoded.
+- Enquanto as chaves não chegam, use **dados mock** (JSON local) para simular as respostas do NEON e da GROQ, mantendo a estrutura de dados idêntica ao que será retornado pelas APIs reais.
+- O app deve ser escalável: novos elementos e novos ativos financeiros devem poder ser adicionados apenas inserindo registros no banco, sem necessidade de atualizar o código.
+- Priorizar a **experiência do usuário leigo** — o app deve ser compreensível tanto para um investidor quanto para um estudante curioso sobre química e mineração.
+
+---
+
+*Documento gerado para encaminhamento ao agente de desenvolvimento. Versão 1.0.*

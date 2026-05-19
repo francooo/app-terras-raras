@@ -1,0 +1,14 @@
+uploads = []
+outputs = []
+
+[[generated]]
+id = "hEW92KozGRdtMoy7MhV2p"
+uri = "file://artifacts/mobile/assets/images/icon.png"
+type = "image"
+title = "terrasraras br app icon"
+
+[[generated]]
+id = "G9myMqZuAaCYih-Knt4R_"
+uri = "file://artifacts/mobile/assets/images/splash.png"
+type = "image"
+title = "terrasraras br splash screen"
